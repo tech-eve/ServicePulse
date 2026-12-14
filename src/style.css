@@ -12,3 +12,9 @@
 .company-logo{display:block;object-fit:contain}.sidebar-company-logo{width:112px;height:49px;flex:none}.company-brand-caption{font:600 8px 'DM Sans',sans-serif;letter-spacing:.55px;color:#8995a5;line-height:1.5}.survey-company-logo{width:132px;height:56px;margin:3px 0 17px}.survey-brand{min-height:59px}@media(max-width:760px){.sidebar-company-logo{width:102px;height:45px}.survey-company-logo{width:122px;height:52px}}
 
 .login-company-logo{width:126px;height:53px;margin:0 auto 16px}
+
+.survey-company-logo{margin:0}
+
+.mobile-nav-backdrop{display:none}@media(max-width:760px){.mobile-nav-backdrop{display:block;position:fixed;inset:0;background:#14253e70;border:0;padding:0;z-index:9}.sidebar{z-index:10}.users-table{overflow-x:auto}.users-table-head,.users-table-row{min-width:590px}}
+
+@media(max-width:760px){.score-buttons{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;max-width:100%;margin:12px auto 4px}.score-buttons button{width:100%;height:44px}.toolbar{height:auto;min-height:53px;flex-wrap:wrap;padding:8px 0}.page-heading{flex-wrap:wrap}.branch-table-head,.branch-table-row{grid-template-columns:minmax(110px,1fr) 48px 70px 66px;gap:4px}}@media(max-width:390px){.branch-table-head,.branch-table-row{grid-template-columns:minmax(96px,1fr) 40px 60px 55px;gap:3px}.toolbar{gap:5px}.score-buttons{gap:5px}}
