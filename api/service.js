@@ -2,6 +2,7 @@ const ALLOWED = new Set(['public', 'login', 'logout', 'admin', 'submit', 'saveCo
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Accept-CH', 'Sec-CH-UA-Model');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const endpoint = process.env.GAS_WEB_APP_URL;
   if (!endpoint) return res.status(503).json({ error: 'Server is not configured: GAS_WEB_APP_URL is missing' });
@@ -11,8 +12,11 @@ export default async function handler(req, res) {
   const forwardedFor = req.headers['x-forwarded-for'];
   const ipAddress = (Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor)?.split(',')[0]?.trim()
     || req.headers['x-real-ip'] || '';
+  const userAgent = String(req.headers['user-agent'] || '').replace(/[\u0000-\u001F\u007F]/g, ' ').slice(0, 500);
+  const rawDeviceModel = req.headers['sec-ch-ua-model'] || payload.feedback?.deviceModel || '';
+  const deviceModel = String(rawDeviceModel).replace(/^"(.*)"$/, '$1').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120);
   const upstreamPayload = action === 'submit'
-    ? { ...payload, feedback: { ...(payload.feedback || {}), ipAddress } }
+    ? { ...payload, feedback: { ...(payload.feedback || {}), ipAddress, userAgent, deviceModel } }
     : payload;
   try {
     const response = await fetch(endpoint, {
