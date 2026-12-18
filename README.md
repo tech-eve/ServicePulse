@@ -1,84 +1,66 @@
-# Voxa — Thai & English Text-to-Speech
+# ServicePulse — ระบบประเมินบริการรายสาขา
 
-เว็บแอปสร้างเสียงพูดภาษาไทยและอังกฤษจากข้อความ ใช้ Google Cloud Text-to-Speech เป็นบริการสร้างเสียง และใช้ Vercel โฮสต์หน้าเว็บกับ API proxy จึงไม่ต้องติดตั้งหรือดูแล GPU
+เว็บแอปประเมินบริการและ Dashboard สำหรับผู้บริหาร ใช้ Google Sheet เป็นฐานข้อมูล, Apps Script เป็น backend และ Vercel สำหรับเว็บไซต์/API proxy
 
-## ความสามารถ
+## โครงสร้างข้อมูลแบบตาราง
 
-- หน้าเว็บสลับภาษาไทย/อังกฤษ โดยเลือกภาษาที่จะพูดแยกจากภาษาของหน้าจอ
-- ตัวเลือกเสียงไทย `th-TH-Standard-A` หรือ `th-TH-Neural2-C` และเสียงอังกฤษสหรัฐฯ `en-US-Standard-C/D`
-- รับข้อความได้สูงสุด 2,000 ตัวอักษร ปรับความเร็ว 0.75–1.25 เท่า
-- เล่นเสียงในเว็บและดาวน์โหลด WAV (LINEAR16)
-- ยกเลิกการรอคำขอ แสดงสถานะโหลดและข้อผิดพลาด
-- ส่ง credential จาก serverless function เท่านั้น ไม่เปิดเผยใน browser
+ระบบจัดเก็บแต่ละประเภทเป็นแท็บและคอลัมน์แยกกัน ไม่เก็บ configuration หรือคะแนนแบบ JSON ในตารางหลัก:
 
-> รายการเสียงนี้ตรวจตามเอกสาร Google ปัจจุบัน: Thai Standard มีเสียงผู้หญิง A หนึ่งเสียง; Thai Neural2-C เป็นอีกทางเลือกหนึ่ง และ Google จัด Neural2 เป็น Premium tier ซึ่งอาจมีอัตราค่าบริการต่างจาก Standard โปรดตรวจราคาใน Google Cloud ก่อนใช้. English Standard-C เป็นเสียงผู้หญิงและ Standard-D เป็นเสียงผู้ชาย. Google ไม่รับ prompt อิสระแบบ “พูดอบอุ่น/ตื่นเต้น” ในเส้นทางนี้
+| ชีต | คอลัมน์ |
+|---|---|
+| `Branches` | `branchId`, `branchName`, `location`, `active` |
+| `Criteria` | `criterionId`, `criterionName`, `description`, `maxScore`, `active` |
+| `AppSettings` | `settingKey`, `settingValue` |
+| `Responses` | `responseId`, `createdAt`, `branchId`, `comment` |
+| `Ratings` | `responseId`, `criterionId`, `criterionName`, `score`, `maxScore`, `sequence` |
+| `User` | `username`, `password`, `active`, `displayName`, `passwordHash`, `salt` |
 
-## สถาปัตยกรรม
+คำตอบหนึ่งรายการอยู่ใน `Responses` หนึ่งแถว และคะแนนแต่ละหัวข้อแยกเป็นแถวใน `Ratings` จึงกรอง/ทำ Pivot Table ใน Google Sheets หรือดาวน์โหลดเป็น Excel ได้สะดวก
 
-```text
-Browser → Vercel static site + /api/generate → OAuth access token → Google Cloud Text-to-Speech API
-```
+## 1. ตั้งค่า Google Sheet และ Apps Script
 
-API ใช้ service-account JSON ใน environment variable ฝั่งเซิร์ฟเวอร์ สร้าง RS256 JWT เพื่อแลก OAuth access token (scope `cloud-platform`) แล้วส่งคำขอ `text:synthesize` ไปยัง Google REST API บน HTTPS
+1. เปิดหรือสร้าง Google Sheet เป้าหมาย แล้วเลือก **Extensions → Apps Script**
+2. นำ `apps-script/Code.gs` ไปวางใน `Code.gs` แล้วบันทึก
+3. เลือกฟังก์ชัน `setup` แล้วกด **Run** หนึ่งครั้งและอนุญาตสิทธิ์ ระบบสร้างแท็บตารางข้างต้นภายในชีตเดิม
+4. หากมีข้อมูลจากเวอร์ชันเก่าที่เก็บ config/คะแนนเป็น JSON ใน `Settings`/`Feedback`, `setup()` จะพยายามย้ายข้อมูลเข้า `Branches`, `Criteria`, `AppSettings`, `Responses`, `Ratings` และเปลี่ยนชื่อชีตเก่าเป็น `Legacy_Settings_JSON`/`Legacy_Feedback_JSON` เพื่อเก็บสำรอง การย้ายทำครั้งเดียว อย่าลบชีต legacy จนกว่าจะตรวจข้อมูลใหม่เรียบร้อย
+5. สำหรับการติดตั้งครั้งแรก ให้สร้างผู้ดูแลคนแรกในแท็บ `User`: A=username, B=password ชั่วคราว, C=TRUE, D=ชื่อแสดง, E/F เว้นว่าง แล้วรัน `setup()` เมื่อ Login สำเร็จระบบจะใส่ salted hash และ salt ใน E/F พร้อมล้างรหัสผ่านจาก B หลังจากมีบัญชีแรกแล้ว จัดการผู้ใช้เพิ่มเติมได้จากหน้าเว็บ
+6. Deploy **Web app** โดย Execute as: **Me**, Who has access: **Anyone** (ลูกค้าต้องส่งคะแนนโดยไม่ login) แล้วคัดลอก URL ลงท้าย `/exec` เมื่อแก้สคริปต์ให้ Deploy เป็น New version
 
-## Google Cloud setup
+### เพิ่ม/เปลี่ยนผู้ใช้
 
-1. สร้างหรือเลือก Google Cloud project.
-2. เปิดใช้งาน billing ให้ project (Google ระบุว่าต้องเปิด billing เพื่อใช้ Cloud TTS; ค่าใช้จ่ายคิดตามการใช้งานและโควตาฟรีที่อาจมี โปรดตรวจราคา/โควตาปัจจุบันก่อนใช้).
-3. เปิด **Cloud Text-to-Speech API** ใน API Library.
-4. สร้าง service account สำหรับเว็บนี้โดยเฉพาะ; ให้สิทธิ์ **Service Usage Consumer** (`roles/serviceusage.serviceUsageConsumer`) เพื่อใช้ quota/billing ของ project. หลีกเลี่ยง Owner/Editor. จากนั้นสร้าง JSON key. โค้ดปัจจุบันต้องใช้ JSON key; หากองค์กรห้าม key ต้องพัฒนาการยืนยันตัวตนแบบ Workload Identity Federation เพิ่มก่อน จึงจะใช้งานได้.
-5. เก็บไฟล์ JSON ไว้เป็นความลับ อย่าส่งให้ผู้อื่นหรือ commit ลง Git.
-6. ใน Vercel → Project → Settings → Environment Variables เพิ่ม `GOOGLE_TTS_SERVICE_ACCOUNT_JSON` แล้ววางเนื้อหา JSON ทั้งไฟล์เป็นค่า เลือก Production (และ Preview หากจะทดสอบ Preview).
-7. บันทึกค่า แล้ว Redeploy เพื่อให้ Function โหลด environment variable ใหม่.
+- หลัง Login เปิดเมนู **จัดการผู้ใช้** เพื่อเพิ่ม แก้ไข/ปิดบัญชี เปลี่ยนรหัสผ่าน หรือ ลบบัญชีได้จากเว็บ โดยไม่ต้องเข้า Google Sheet
+- ระบบไม่แสดงรหัสผ่านเดิม เก็บเฉพาะ salted hash; รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร และ Username เปลี่ยนไม่ได้ (หากต้องการชื่อใหม่ ให้สร้างบัญชีใหม่แล้วลบบัญชีเดิม)
+- ป้องกันการปิด/ลบบัญชีที่กำลัง Login และป้องกันการปิด/ลบผู้ดูแลที่ใช้งานได้คนสุดท้าย
+- บัญชีเดียวกันสามารถ Login ได้จากหลายอุปกรณ์และหลาย browser profile; หน้า Login มีตัวเลือกจดจำสถานะในเบราว์เซอร์ที่เลือกไว้ โดยไม่เก็บรหัสผ่านเป็นข้อความธรรมดา
+- รหัสผ่านถูก hash แบบ salted SHA-256 วนซ้ำ 1,000 รอบ หลัง login ครั้งแรก; session หมดอายุไม่เกิน 6 ชั่วโมง
 
-คู่มือแบบละเอียดสำหรับผู้เริ่มต้นอยู่ใน [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md)
+## 2. ข้อมูลตัวอย่าง
 
-## รันในเครื่อง
+รัน `setup()` ให้เสร็จ แล้วเปิด/รีโหลดหน้า Google Sheet จะมีเมนู **ServicePulse** ให้เลือก **สร้างข้อมูลตัวอย่าง** ระบบเพิ่ม 90 คำตอบจำลองกระจายย้อนหลัง 6 เดือน ลงใน `Responses` และ `Ratings` โดยใช้ response ID ที่ขึ้นต้นด้วย `SAMPLE-` ข้อมูลจริงไม่ถูกลบหรือเขียนทับ
 
-ต้องมี Node.js 18 ขึ้นไปและ Vercel CLI. คัดลอก `.env.example` เป็น `.env.local` แล้วตั้ง `GOOGLE_TTS_SERVICE_ACCOUNT_JSON` เป็น JSON key จริง (ไฟล์ `.env.local` อยู่ใน `.gitignore`). จากนั้นรัน:
+เลือก **ServicePulse → ล้างเฉพาะข้อมูลตัวอย่าง** เพื่อลบเฉพาะแถวที่ ID ขึ้นต้น `SAMPLE-` เท่านั้น สามารถเลือกฟังก์ชัน `seedSampleData` ใน Apps Script แล้ว Run ได้เช่นกัน; กรณีรันจาก Apps Script editor อาจต้องเปิดชีตแล้วรันเมนูเพื่อแสดงกล่องยืนยัน
 
-สำหรับ `.env.local` ให้วาง JSON แบบบรรทัดเดียวหลังเครื่องหมาย `=`; คู่มือ `DEPLOYMENT_CHECKLIST.md` มีคำสั่ง PowerShell ช่วยย่อไฟล์ JSON. อย่า commit `.env.local`.
+## 3. Deploy บน Vercel
 
-```bash
-npm install
-npm run dev
-```
+1. นำโปรเจกต์ขึ้น GitHub แล้ว Import repository ใน Vercel
+2. ใช้ Build Command `npm run build`, Output Directory `dist`
+3. ที่ Vercel **Project Settings → Environment Variables** เพิ่ม `GAS_WEB_APP_URL` เท่ากับ URL Apps Script `/exec` เลือก Production แล้ว Redeploy
+4. ทดสอบลิงก์แบบประเมินและตรวจข้อมูลใน `Responses`/`Ratings`
 
-เปิด URL ที่ Vercel CLI แสดง โดยทั่วไปคือ `http://localhost:3000`. ไม่ต้องติดตั้งโมเดล AI หรือ GPU
+## 4. Login, Dashboard, กราฟ และ Export
 
-## API
+ผู้บริหารเปิด URL หลักโดยไม่ใส่ `?branch=...` แล้วเข้าสู่ระบบด้วย username/password ในแท็บ `User` ทุกหน้าหลังบ้านต้อง Login; ลูกค้าที่เข้าลิงก์สาขาจะเห็นเฉพาะหน้าให้คะแนน Endpoint สาธารณะส่งเฉพาะการตั้งค่าแบบประเมิน
 
-`POST /api/generate` รับ JSON:
+Dashboard แสดงแนวโน้มคะแนนเฉลี่ย 8 สัปดาห์ หรือ 6 เดือนปฏิทิน และกรองทุกสาขาหรือสาขาเดียวได้ เลือก **ส่งออกรายงาน CSV** เพื่อดาวน์โหลดคำตอบตามช่วงเวลา/ตัวกรองปัจจุบัน ไฟล์เป็น UTF-8 มี BOM เปิดภาษาไทยใน Excel ได้ หากต้องการ `.xlsx` ให้เปิด CSV ใน Excel แล้ว Save As เป็น Excel Workbook
 
-```json
-{"text":"สวัสดีค่ะ","language_code":"th-TH","voice_name":"th-TH-Standard-A","speed":1}
-```
+ระบบยังไม่มี rate limit การลองรหัสผ่าน; ควรใช้รหัสผ่านที่คาดเดายากและจำกัดผู้มีสิทธิ์แก้แท็บ `User`
 
-ภาษาที่เปิดให้ใช้: `th-TH`, `en-US`. API จะตรวจเสียงกับ allowlist, ตรวจความเร็ว 0.75–1.25, เรียก Google ด้วย `LINEAR16`, ตรวจ RIFF/WAVE และตอบกลับ `audio/wav`; ถ้ามีข้อผิดพลาดจะตอบ JSON พร้อมข้อความ
+## 5. ลิงก์แยกสาขา
 
-## ทดสอบ
+ผู้ดูแลเข้าเมนู **ลิงก์สาขา → เพิ่มสาขา** กรอกชื่อ/สถานที่ แล้วบันทึก ลิงก์เฉพาะสาขาอยู่ในรูป `https://โดเมน/?branch=branchId` ใช้ปุ่มทดสอบและคัดลอกเพื่อนำไปทำ QR Code การเปลี่ยนชื่อไม่เปลี่ยน Branch ID เดิม ควรเก็บสาขาที่มีประวัติไว้
 
-```bash
-node --check api/generate.js
-node --check script.js
-node --test api/generate.test.js
-```
+ตั้ง timezone ของ Apps Script เป็น `Asia/Bangkok` และจำกัดสิทธิ์ Spreadsheet ให้เฉพาะผู้เกี่ยวข้อง
 
-ชุดทดสอบจำลอง OAuth และคำตอบ Google จึงไม่ใช้ credential จริงและไม่ยืนยันว่า project ที่ตั้งค่าจริงสร้างเสียงได้
+## พัฒนาในเครื่อง
 
-## ข้อควรทราบด้านค่าใช้จ่ายและความปลอดภัย
-
-- Vercel โฮสต์เว็บและ proxy; Google Cloud เป็นผู้สร้างเสียงและต้องตั้ง billing/API ก่อนใช้งาน
-- ตรวจราคาและโควตาฟรีในหน้า pricing ของ Google Cloud ก่อนเผยแพร่ลิงก์ให้ผู้อื่น; การเปิดเว็บสาธารณะอาจทำให้ผู้อื่นใช้โควตาหรือเกิดค่าใช้จ่ายได้
-- ห้ามใส่ service-account JSON ใน HTML/JavaScript, GitHub, หรือช่องข้อความในเว็บ. ถ้าคีย์รั่ว ให้ปิด/ลบ key นั้นใน Google Cloud IAM และสร้างใหม่ทันที
-- ข้อความพูดจะถูกส่งจาก Vercel ไปยัง Google Cloud เพื่อสังเคราะห์เสียง
-- การกดยกเลิกหยุดการรอที่ browser แต่คำขอที่ส่งถึงผู้ให้บริการแล้วอาจยังดำเนินงานต่อ
-- เสียงเป็น Google Standard voices ไม่ใช่การโคลนเสียงหรือการกำกับสไตล์ด้วยข้อความ
-
-## ไฟล์หลัก
-
-- `index.html`, `style.css`, `script.js` — เว็บแอป
-- `api/generate.js` — Vercel Function สำหรับ service-account OAuth และ Google TTS
-- `api/generate.test.js` — API tests แบบ mock
-- `vercel.json` — ตั้งค่า Vercel Function และ headers
-- `.env.example` — ชื่อตัวแปรลับ (ไม่มี credential)
+ใช้ Node.js 20+: `npm install`, `npm run dev`; ตรวจ production build ด้วย `npm run build`

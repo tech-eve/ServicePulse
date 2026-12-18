@@ -8,11 +8,17 @@ export default async function handler(req, res) {
   const { action, ...payload } = req.body || {};
   if (!ALLOWED.has(action)) return res.status(400).json({ error: 'Unsupported action' });
   if (JSON.stringify(req.body || {}).length > 12000) return res.status(413).json({ error: 'Request too large' });
+  const forwardedFor = req.headers['x-forwarded-for'];
+  const ipAddress = (Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor)?.split(',')[0]?.trim()
+    || req.headers['x-real-ip'] || '';
+  const upstreamPayload = action === 'submit'
+    ? { ...payload, feedback: { ...(payload.feedback || {}), ipAddress } }
+    : payload;
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, ...payload }),
+      body: JSON.stringify({ action, ...upstreamPayload }),
       redirect: 'follow',
       signal: AbortSignal.timeout(15000)
     });
